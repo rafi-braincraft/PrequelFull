@@ -69,12 +69,15 @@ final class EditorSession: Identifiable {
     // MARK: State
 
     private(set) var doc: EditDocument {
-        didSet { if doc != oldValue { documentChanged() } }
+        didSet { if doc != oldValue { documentChanged(from: oldValue) } }
     }
     private(set) var isLoading = true
     private(set) var loadError: String?
-    /// The photo proxy, or the latest video frame (upright, preview-sized).
-    private(set) var preview: CIImage? { didSet { refreshPreview() } }
+    /// The photo proxy, or the latest video frame (upright, preview-sized). Not observed:
+    /// video frames arrive every display refresh and only reach the Metal view.
+    @ObservationIgnored private(set) var preview: CIImage? { didSet { previewChanged() } }
+    /// Size of `preview`, observed (it changes once, when the media loads).
+    private(set) var previewSize: CGSize = .zero
     /// A small square crop used for look/effect thumbnails.
     private(set) var thumbnailBase: CIImage?
     private(set) var source: AdjustSource?
@@ -212,7 +215,8 @@ final class EditorSession: Identifiable {
 
     /// Size of `displayImage()` (for laying out overlays and the crop box).
     var displaySize: CGSize {
-        guard let size = preview?.extent.size else { return .zero }
+        let size = previewSize
+        guard size.width > 0, size.height > 0 else { return .zero }
         if isComparing { return size }
         if showsCropBox { return doc.canvas.orientedSize(for: size) }
         return CanvasRenderer.outputSize(doc.canvas, sourceSize: size)
@@ -220,6 +224,12 @@ final class EditorSession: Identifiable {
 
     private func refreshPreview() {
         previewView.image = displayImage()
+    }
+
+    private func previewChanged() {
+        let size = preview?.extent.size ?? .zero
+        if size != previewSize { previewSize = size }
+        refreshPreview()
     }
 
     // MARK: Editing
@@ -269,8 +279,10 @@ final class EditorSession: Identifiable {
         redoStack.removeAll()
     }
 
-    private func documentChanged() {
-        refreshPreview()
+    private func documentChanged(from old: EditDocument) {
+        // Text and stickers are drawn by SwiftUI over the stage, and trim/mute only affect
+        // playback: those edits don't need a new render.
+        if !doc.rendersSameImage(as: old) { refreshPreview() }
         if let playback {
             playback.trim = doc.trim
             playback.player.isMuted = doc.muted
@@ -309,6 +321,22 @@ final class EditorSession: Identifiable {
     func removeOverlay(_ id: UUID) {
         commit { $0.overlays.removeAll { $0.id == id } }
         if selectedOverlay == id { selectedOverlay = nil }
+    }
+
+    func duplicateOverlay(_ id: UUID) {
+        guard var copy = overlay(id) else { return }
+        copy.id = UUID()
+        copy.center = CGPoint(x: min(copy.center.x + 0.05, 1.05), y: min(copy.center.y + 0.05, 1.05))
+        addOverlay(copy)
+    }
+
+    /// A finished move / pinch / twist, as one undo step.
+    func transformOverlay(_ id: UUID, center: CGPoint, scale: Double, rotation: Double) {
+        updateOverlay(id) {
+            $0.center = CGPoint(x: min(max(center.x, -0.1), 1.1), y: min(max(center.y, -0.1), 1.1))
+            $0.scale = scale
+            $0.rotation = rotation
+        }
     }
 
     func overlay(_ id: UUID?) -> OverlayItem? {
@@ -411,6 +439,14 @@ final class EditorSession: Identifiable {
         while isLoading || isAnalyzing { try? await Task.sleep(for: .milliseconds(50)) }
     }
     #endif
+}
+
+private extension EditDocument {
+    /// Whether the rendered photo/frame is the same (overlays, trim and mute aside).
+    func rendersSameImage(as other: EditDocument) -> Bool {
+        look == other.look && effects == other.effects && tune == other.tune
+            && adjust == other.adjust && beauty == other.beauty && canvas == other.canvas
+    }
 }
 
 extension CIImage {

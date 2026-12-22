@@ -129,27 +129,42 @@ struct HomeView: View {
     }
 
     private func importPhoto(_ item: PhotosPickerItem) async {
+        let picked = ContinuousClock.now
         importing = true
         defer { importing = false; photoItem = nil }
         do {
             guard let data = try await item.loadTransferable(type: Data.self) else { throw CocoaError(.fileReadCorruptFile) }
-            open(try store.createPhoto(data: data))
+            let meta = try store.createPhoto(data: data)
+            await waitForPickerToClose(since: picked)
+            open(meta)
         } catch {
             self.error = error.localizedDescription
         }
     }
 
     private func importVideo(_ item: PhotosPickerItem) async {
+        let picked = ContinuousClock.now
         importing = true
         defer { importing = false; videoItem = nil }
         do {
             guard let movie = try await item.loadTransferable(type: PickedMovie.self) else { throw CocoaError(.fileReadCorruptFile) }
             defer { try? FileManager.default.removeItem(at: movie.url) }
-            open(try await store.createVideo(from: movie.url))
+            let meta = try await store.createVideo(from: movie.url)
+            await waitForPickerToClose(since: picked)
+            open(meta)
         } catch {
             self.error = error.localizedDescription
         }
     }
+}
+
+/// The picker sheet is still closing when its selection arrives. Presenting the editor during
+/// that animation can leave the editor without safe-area insets, so let it finish first.
+@MainActor
+private func waitForPickerToClose(since picked: ContinuousClock.Instant) async {
+    let settle = Duration.milliseconds(650)
+    let elapsed = ContinuousClock.now - picked
+    if elapsed < settle { try? await Task.sleep(for: settle - elapsed) }
 }
 
 private struct CreateCard: View {

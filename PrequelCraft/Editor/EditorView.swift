@@ -30,6 +30,7 @@ struct EditorView: View {
             tabBar
                 .background(Theme.panel.ignoresSafeArea(edges: .bottom))
         }
+        .safeAreaFallback(bottomFill: Theme.panel)
         .background(Color.black.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .task { await session.load() }

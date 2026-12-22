@@ -13,7 +13,7 @@ struct CanvasPanel: View {
     @Bindable var session: EditorSession
 
     private var canvas: CanvasSettings { session.doc.canvas }
-    private var sourceSize: CGSize { session.preview?.extent.size ?? CGSize(width: 1, height: 1) }
+    private var sourceSize: CGSize { session.previewSize.width > 0 ? session.previewSize : CGSize(width: 1, height: 1) }
 
     private static let swatches: [(String, CanvasBackground)] = [
         ("Blur", .blur), ("Black", .black), ("White", .white),

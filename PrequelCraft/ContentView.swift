@@ -13,6 +13,9 @@ struct ContentView: View {
     @Environment(ProjectStore.self) private var store
     @State private var session: EditorSession?
     @State private var showsCamera = false
+    #if DEBUG
+    @State private var debugSheet = false
+    #endif
 
     var body: some View {
         HomeView(open: { open($0) }, openCamera: { showsCamera = true })
@@ -30,7 +33,11 @@ struct ContentView: View {
                 }, onClose: { showsCamera = false })
             }
             #if DEBUG
-            .task { await DebugLaunch.run(store: store, open: open, openCamera: { showsCamera = true }) }
+            .sheet(isPresented: $debugSheet) { Color.gray.ignoresSafeArea() }
+            .task {
+                await DebugLaunch.run(store: store, open: open, openCamera: { showsCamera = true },
+                                      showSheet: { debugSheet = $0 })
+            }
             #endif
     }
 

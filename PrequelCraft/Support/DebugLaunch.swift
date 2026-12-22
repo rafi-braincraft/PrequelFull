@@ -18,6 +18,9 @@
 //    -CraftDemoTab effects             -CraftDemoCamera YES
 //    -CraftDemoAutoExport YES          render, copy to Documents/debug-export.*, log timings
 //    -CraftDemoSnapshot 4              after N s, save the preview render to Documents/preview.jpg
+//    -CraftDemoSheetRace YES           open the editor while a sheet is closing (as after the photo picker)
+//    -CraftNoSafeAreaFallback YES      turn off the editor's safe-area fallback
+//    -CraftDemoWindowSnapshot 5        after N s, save the whole window to Documents/window.png
 //
 
 #if DEBUG
@@ -31,9 +34,16 @@ enum DebugLaunch {
     private static let defaults = UserDefaults.standard
     private static var documents: URL { FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0] }
 
-    static func run(store: ProjectStore, open: (ProjectMeta) -> EditorSession, openCamera: () -> Void) async {
+    static func run(store: ProjectStore, open: (ProjectMeta) -> EditorSession, openCamera: () -> Void,
+                    showSheet: (Bool) -> Void) async {
         if defaults.bool(forKey: "CraftDemoCamera") { openCamera(); return }
         guard let meta = await demoProject(store: store) else { return }
+        if defaults.bool(forKey: "CraftDemoSheetRace") {
+            showSheet(true)
+            try? await Task.sleep(for: .seconds(1.2))
+            showSheet(false)
+            try? await Task.sleep(for: .milliseconds(60))
+        }
         let session = open(meta)
         // Reset the demo project so each launch starts from the arguments.
         while session.isLoading && session.loadError == nil { try? await Task.sleep(for: .milliseconds(50)) }
@@ -49,6 +59,14 @@ enum DebugLaunch {
 
         await session.waitForAnalysis()
         print("[CraftDemo] faces=\(session.faces?.faces.count ?? -1) subject=\(session.adjustAnalysis?.subjectSource.rawValue ?? "-")")
+
+        let windowDelay = defaults.double(forKey: "CraftDemoWindowSnapshot")
+        if windowDelay > 0 {
+            Task {
+                try? await Task.sleep(for: .seconds(windowDelay))
+                saveWindow()
+            }
+        }
 
         let snapshotDelay = defaults.double(forKey: "CraftDemoSnapshot")
         if snapshotDelay > 0 {
@@ -131,6 +149,18 @@ enum DebugLaunch {
             item.rotation = 0.2
             doc.overlays.append(item)
         }
+    }
+
+    /// The key window as drawn (the Metal stage may come out black; this is for layout).
+    private static func saveWindow() {
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+        guard let window = windows.first(where: \.isKeyWindow) ?? windows.first else { return }
+        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        let url = documents.appendingPathComponent("window.png")
+        try? image.pngData()?.write(to: url)
+        print("[CraftDemo] window \(window.bounds.size) safeArea \(window.safeAreaInsets) -> \(url.lastPathComponent)")
     }
 
     private static func savePreview(_ session: EditorSession) {
