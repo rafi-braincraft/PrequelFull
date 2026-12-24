@@ -33,7 +33,7 @@ public enum AdjustPipeline {
     /// Apply `settings` to `image`.
     /// - Parameters:
     ///   - image: the photo, already oriented. Its extent is moved to start at (0, 0).
-    ///   - analysis: subject mask and depth map. Depth and Refocus tools are skipped without it.
+    ///   - analysis: depth map and subject depth. Depth and Refocus tools are skipped without it.
     ///   - luts: optional custom grades for the LUT-driven tools.
     public static func apply(_ settings: AdjustSettings, to image: CIImage,
                              analysis: AdjustAnalysis? = nil, luts: AdjustLUTSet = .builtIn) -> CIImage {
@@ -42,8 +42,8 @@ public enum AdjustPipeline {
 
         let extent = input.extent
         let s = RenderScale(extent)
-        var subject = analysis?.subjectMask(fitting: extent)
         var depth = analysis?.depthMap(fitting: extent)
+        var refocusDepth = settings.isActive(.blurAmount) ? analysis?.refocusDepthMap(fitting: extent) : nil
         var img = input
 
         for tool in order where settings.isActive(tool) {
@@ -51,9 +51,9 @@ public enum AdjustPipeline {
             switch tool {
             case .fisheye:
                 img = OpticalEffects.fisheye(img, x, s)
-                // Keep the masks registered with the warped photo.
-                subject = subject.map { OpticalEffects.fisheye($0, x, s) }
+                // Keep the depth map registered with the warped photo.
                 depth = depth.map { OpticalEffects.fisheye($0, x, s) }
+                refocusDepth = refocusDepth.map { OpticalEffects.fisheye($0, x, s) }
 
             case .skinTone: img = ToneEffects.skinTone(img, x, luts: luts)
             case .tint: img = ToneEffects.tint(img, x, luts: luts)
@@ -63,23 +63,21 @@ public enum AdjustPipeline {
             case .vintage: img = StylizeEffects.vintage(img, x, s)
 
             case .popAndFade:
-                if let subject { img = DepthEffects.popAndFade(img, x, s, subject: subject) }
+                if let depth { img = DepthEffects.look(img, x, .popAndFade, depth: depth) }
             case .cinematicSplit:
-                if let subject, let depth { img = DepthEffects.cinematicSplit(img, x, s, subject: subject, depth: depth) }
+                if let depth { img = DepthEffects.look(img, x, .cinematicSplit, depth: depth) }
             case .studioFocus:
-                if let subject { img = DepthEffects.studioFocus(img, x, s, subject: subject) }
+                if let depth { img = DepthEffects.look(img, x, .studioFocus, depth: depth) }
             case .subjectGlow:
-                if let subject { img = DepthEffects.subjectGlow(img, x, s, subject: subject) }
+                if let depth { img = DepthEffects.look(img, x, .subjectGlow, depth: depth) }
             case .flashGlow:
-                if let depth { img = DepthEffects.flashGlow(img, x, s, depth: depth) }
+                if let depth { img = DepthEffects.look(img, x, .flashGlow, depth: depth) }
 
             case .blurAmount:
-                if let depth {
-                    // settings.focusPoint is top-left based; Core Image's origin is bottom-left.
-                    let focus = CGPoint(x: extent.minX + CGFloat(settings.focusX) * extent.width,
-                                        y: extent.minY + (1 - CGFloat(settings.focusY)) * extent.height)
-                    img = DepthEffects.refocus(img, blurAmount: x, focus: focus,
-                                               range: CGFloat(settings[.focusRange]), s, depth: depth)
+                if let refocusDepth, let analysis {
+                    img = DepthEffects.refocus(img, blurAmount: x, focusPoint: CGFloat(settings[.focusPoint]),
+                                               range: CGFloat(settings[.focusRange]), s,
+                                               depth: .init(map: refocusDepth, analysis: analysis))
                 }
 
             case .vignetteBlur: img = BlurEffects.vignette(img, x, s)

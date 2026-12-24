@@ -21,23 +21,16 @@ struct AdjustToolsPanel: View {
     var body: some View {
         VStack(spacing: 12) {
             PanelHeader(title: tool.title, note: note,
-                        valueText: tool.kind == .slider ? Theme.valueText(settings[tool], bipolar: tool.isBipolar) : nil,
+                        valueText: Theme.valueText(settings[tool], bipolar: tool.isBipolar),
                         isModified: settings.isModified(tool),
                         onReset: { session.commit { $0.adjust.reset(tool) } })
-            if tool.kind == .point {
-                Label("Tap the photo to set the focus point", systemImage: "hand.tap")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundStyle(Theme.secondaryText)
-                    .frame(height: 46)
-            } else {
-                RulerSlider(value: Binding(get: { settings[tool] }, set: { v in session.live { $0.adjust[tool] = v } }),
-                            range: tool.range, defaultValue: tool.defaultValue, onEditingChanged: session.setEditing)
-                    .id(tool)
-            }
+            RulerSlider(value: Binding(get: { settings[tool] }, set: { v in session.live { $0.adjust[tool] = v } }),
+                        range: tool.range, defaultValue: tool.defaultValue, onEditingChanged: session.setEditing)
+                .id(tool)
 
             CenteringScroll(selection: tool) {
                 ForEach(session.selectedAdjustGroup.tools) { t in
-                    RoundToolButton(title: t.title, symbol: t.symbol, amount: t.kind == .slider ? magnitude(t) : nil,
+                    RoundToolButton(title: t.title, symbol: t.symbol, amount: magnitude(t),
                                     isModified: settings.isModified(t), isSelected: t == tool) {
                         session.selectedAdjustTool = t
                     }

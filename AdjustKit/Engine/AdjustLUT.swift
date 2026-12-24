@@ -91,6 +91,12 @@ public final class AdjustLUT: @unchecked Sendable {
                                                "inputColorSpace": CGColorSpace(name: CGColorSpace.sRGB) as Any])
             .cropped(to: image.extent)
     }
+
+    /// For chains that already hold sRGB-encoded values: the cube is applied to them as they are.
+    func applyToEncoded(_ image: CIImage) -> CIImage {
+        image.f("CIColorCube", ["inputCubeDimension": AdjustLUT.dimension, "inputCubeData": cubeData])
+            .cropped(to: image.extent)
+    }
 }
 
 /// Custom grades for the LUT-driven tools. Leave a slot empty to use the built-in grade.

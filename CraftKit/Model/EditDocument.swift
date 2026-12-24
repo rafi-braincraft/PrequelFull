@@ -44,10 +44,7 @@ public struct EditDocument: Hashable, Codable, Sendable {
         look = style.look
         effects = style.effects.map { var e = $0; e.id = UUID(); return e }
         tune = style.tune
-        var adjusted = style.adjust
-        adjusted.focusX = adjust.focusX
-        adjusted.focusY = adjust.focusY
-        adjust = adjusted
+        adjust = style.adjust
     }
 }
 

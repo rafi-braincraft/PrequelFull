@@ -46,34 +46,42 @@ enum Kernels {
     private static let kCleanup = color("adjCleanup")
     private static let kSkinTone = color("adjSkinTone")
     private static let kTint = color("adjTint")
+    private static let kMidtoneMask = color("adjMidtoneMask")
     private static let kHDR = color("adjHDR")
     private static let kToneWindow = color("adjToneWindow")
     private static let kLumaThreshold = color("adjLumaThreshold")
     private static let kEncodeSRGB = color("adjEncodeSRGB")
+    private static let kDecodeSRGB = color("adjDecodeSRGB")
     private static let kHazeMask = color("adjHazeMask")
     private static let kMistBlend = color("adjMistBlend")
-    private static let kRadialMask = color("adjRadialMask")
+    private static let kVignetteMask = color("adjVignetteMask")
     private static let kEllipseMask = color("adjEllipseMask")
     private static let kSyntheticDepth = color("adjSyntheticDepth")
     private static let kBloomPrefilter = color("adjBloomPrefilter")
-    private static let kSpeck = color("adjSpeck")
-    private static let kApplyGain = color("adjApplyGain")
+    private static let kDustNoise = color("adjDustNoise")
+    private static let kRefocusPrep = color("adjRefocusPrep")
+    private static let kRefocusNearBand = color("adjRefocusNearBand")
     private static let kAddHalo = color("adjAddHalo")
     private static let kRGBMerge = color("adjRGBMerge")
-    private static let kPointLight = color("adjPointLight")
-    private static let kRefocusMask = general("adjRefocusMask")
+    private static let kDepthLook = color("adjDepthLook")
     private static let kSpinBlur = general("adjSpinBlur")
     private static let kTransverseCA = general("adjTransverseCA")
     private static let kBlockPixellate = general("adjBlockPixellate")
+    private static let kRefocusDown0 = general("adjRefocusDown0")
+    private static let kRefocusDown = general("adjRefocusDown")
+    private static let kRefocusGather = general("adjRefocusGather")
+    private static let kRefocusNearAdd = general("adjRefocusNearAdd")
+    private static let kRefocusFinal = general("adjRefocusFinal")
     private static let kLensWarp = warp("adjLensWarp")
 
     /// Compile every kernel now (call off the main thread at launch) so the first edit
     /// doesn't pay for it.
     static func warmUp() {
-        _ = [kPushPull, kBrilliance, kCleanup, kSkinTone, kTint, kHDR, kToneWindow, kLumaThreshold,
-             kRadialMask, kEllipseMask, kSyntheticDepth, kBloomPrefilter, kSpeck, kApplyGain, kPointLight, kAddHalo, kRGBMerge,
-             kEncodeSRGB, kHazeMask, kMistBlend]
-        _ = [kRefocusMask, kSpinBlur, kTransverseCA, kBlockPixellate]
+        _ = [kPushPull, kBrilliance, kCleanup, kSkinTone, kTint, kHDR, kToneWindow, kMidtoneMask, kLumaThreshold,
+             kVignetteMask, kEllipseMask, kSyntheticDepth, kBloomPrefilter, kDustNoise, kRefocusPrep, kRefocusNearBand, kDepthLook, kAddHalo, kRGBMerge,
+             kEncodeSRGB, kDecodeSRGB, kHazeMask, kMistBlend]
+        _ = [kSpinBlur, kTransverseCA, kBlockPixellate, kRefocusDown0, kRefocusDown, kRefocusGather, kRefocusNearAdd,
+             kRefocusFinal]
         _ = kLensWarp
     }
 
@@ -110,9 +118,21 @@ enum Kernels {
         kToneWindow.apply(extent: img.extent, arguments: [img, CIVector(x: lo0, y: lo1, z: hi0, w: hi1)]) ?? img
     }
 
+    /// Midtone details' mask on sRGB-encoded values (see adjMidtoneMask).
+    static func midtoneMask(_ encoded: CIImage) -> CIImage {
+        kMidtoneMask.apply(extent: encoded.extent,
+                           arguments: [encoded, CIVector(x: 0.2162, y: 0.7184, z: 0.0495),
+                                       CIVector(x: 0.2591, y: 0.4109, z: 0.7050, w: 0.8366)]) ?? encoded
+    }
+
     /// Linear → sRGB-encoded values (for recipes Prequel runs in that encoding).
     static func encodeSRGB(_ img: CIImage) -> CIImage {
         kEncodeSRGB.apply(extent: img.extent, arguments: [img]) ?? img
+    }
+
+    /// sRGB-encoded → linear values: the inverse of `encodeSRGB`.
+    static func decodeSRGB(_ img: CIImage) -> CIImage {
+        kDecodeSRGB.apply(extent: img.extent, arguments: [img]) ?? img
     }
 
     /// `haze` where the encoded luma of `img` is above `threshold`, black elsewhere.
@@ -125,34 +145,42 @@ enum Kernels {
         kMistBlend.apply(extent: photo.extent, arguments: [photo, soft, amount]) ?? photo
     }
 
-    static func lumaThreshold(_ img: CIImage, _ t: CGFloat) -> CIImage {
-        kLumaThreshold.apply(extent: img.extent, arguments: [img, t]) ?? img
+    /// White where the luma of `encoded` (sRGB-encoded values) is at least `t`.
+    static func lumaThreshold(_ encoded: CIImage, _ t: CGFloat) -> CIImage {
+        kLumaThreshold.apply(extent: encoded.extent, arguments: [encoded, t]) ?? encoded
     }
 
-    /// Black centre → white edges. Measured from adj-Blur's blurmask.jpg: 0 inside r ≈ 0.3,
-    /// ~0.36 at the edge midpoints, ~0.8 in the corners.
-    static func radialMask(_ extent: CGRect, inner: CGFloat = 0.3, outer: CGFloat = 1.5) -> CIImage {
-        kRadialMask.apply(extent: extent, arguments: [CIVector(cgRect: extent), inner, outer]) ?? CIImage.empty()
+    /// Vignette blur's radius mask over `extent` (see adjVignetteMask): 0 in the middle,
+    /// 0.36 at the edge midpoints, 0.73 in the corners.
+    static func vignetteMask(_ extent: CGRect) -> CIImage {
+        kVignetteMask.apply(extent: extent, arguments: [CIVector(cgRect: extent)]) ?? CIImage.empty()
     }
 
     static func ellipseMask(_ extent: CGRect) -> CIImage {
         kEllipseMask.apply(extent: extent, arguments: [CIVector(cgRect: extent)]) ?? CIImage.empty()
     }
 
+    /// Stand-in depth: the subject runs from 0.05 at the bottom of the frame to 0.30 at the top,
+    /// the scene from 0.55 to 0.95. Fitted to the depth Prequel's Depth looks were mixed by (its
+    /// AI depth: a wall behind a person is evenly far) while keeping Refocus's scores.
+    /// adjSyntheticDepth's p: scene 0.55 (bottom) → 0.95 (top), subject 0.05 + 0.25 · height.
+    static let syntheticDepthParameters = CIVector(x: 0.55, y: 0.95, z: 0.05, w: 0.25)
+
     static func syntheticDepth(subject: CIImage, extent: CGRect) -> CIImage {
-        kSyntheticDepth.apply(extent: extent, arguments: [subject, CIVector(cgRect: extent)]) ?? CIImage.empty()
+        kSyntheticDepth.apply(extent: extent, arguments: [subject, CIVector(cgRect: extent),
+                                                          syntheticDepthParameters]) ?? CIImage.empty()
     }
 
     static func bloomPrefilter(_ img: CIImage, threshold: CGFloat, knee: CGFloat) -> CIImage {
         kBloomPrefilter.apply(extent: img.extent, arguments: [img, threshold, knee]) ?? img
     }
 
-    static func speck(_ noise: CIImage, threshold: CGFloat) -> CIImage {
-        kSpeck.apply(extent: noise.extent, arguments: [noise, threshold]) ?? noise
-    }
-
-    static func applyGain(_ img: CIImage, light: CIImage, ambient: CGFloat, strength: CGFloat) -> CIImage {
-        kApplyGain.apply(extent: img.extent, arguments: [img, light, ambient, strength]) ?? img
+    /// Dust's speck mask (see adjDustNoise), anchored to `photo`'s top-left corner and
+    /// generated over `extent`.
+    static func dustNoise(photo: CGRect, extent: CGRect, cell: CGFloat, contrast: CGFloat,
+                          brightness: CGFloat, seed: Int) -> CIImage {
+        kDustNoise.apply(extent: extent, arguments: [CIVector(cgRect: photo), cell, contrast, brightness,
+                                                     CGFloat(seed)]) ?? CIImage.empty()
     }
 
     static func addHalo(_ img: CIImage, halo: CIImage, amount: CGFloat) -> CIImage {
@@ -164,21 +192,19 @@ enum Kernels {
         kRGBMerge.apply(extent: extent, arguments: [red, green, blue, CIVector(cgRect: extent)]) ?? green
     }
 
-    static func pointLight(distance: CIImage, extent: CGRect, lightPosition: CIVector,
-                           lightRadius: CGFloat, lightRange: CGFloat) -> CIImage {
-        kPointLight.apply(extent: extent, arguments: [distance, CIVector(cgRect: extent),
-                                                      extent.width / extent.height, lightPosition,
-                                                      lightRadius, lightRange]) ?? CIImage.empty()
+    /// A Depth look's near and far grades mixed by `depth`, then over `img` by `x` (see adjDepthLook).
+    static func depthLook(_ img: CIImage, depth: CIImage, x: CGFloat, look: Int) -> CIImage {
+        kDepthLook.apply(extent: img.extent, arguments: [img, depth, x, CGFloat(look)]) ?? img
     }
 
-    /// 1 where Refocus should blur fully, 0 inside the focus slab.
-    static func refocusMask(depth: CIImage, focus: CGPoint, tap: CGFloat, range: CGFloat, soft: CGFloat) -> CIImage {
-        let extent = depth.extent
-        let focusRect = CGRect(x: focus.x - tap - 2, y: focus.y - tap - 2, width: 2 * tap + 4, height: 2 * tap + 4)
-        return kRefocusMask.apply(extent: extent, roiCallback: { _, rect in rect.union(focusRect) },
-                                  arguments: [depth.edgePadded(tap + 4), CIVector(cgPoint: focus), tap, range, soft,
-                                              CIVector(cgRect: extent)])
-            ?? CIImage.empty()
+    /// Refocus prep: colour, plus each pixel's signed blur radius in px in alpha (see adjRefocusPrep).
+    static func refocusPrep(_ img: CIImage, depth: CIImage, nearest: CGFloat, invRange: CGFloat, rho: CGFloat,
+                            focus: CGFloat, pxPerDepth: CGFloat, synthetic: Bool, bokeh: CGFloat,
+                            subjectRise: CGFloat) -> CIImage {
+        kRefocusPrep.apply(extent: img.extent, arguments: [
+            img, depth, CIVector(x: nearest, y: invRange, z: rho, w: focus), pxPerDepth,
+            synthetic ? syntheticDepthParameters : CIVector(x: -1, y: 0, z: 0, w: 0), img.extent.height, bokeh, subjectRise,
+        ]) ?? img
     }
 
     // MARK: Sampling
@@ -209,14 +235,85 @@ enum Kernels {
             ?? img
     }
 
-    static func transverseCA(_ img: CIImage, center: CGPoint, spread: CGFloat, samples: Int, reach: CGFloat) -> CIImage {
-        kTransverseCA.apply(extent: img.extent, roiCallback: { _, rect in rect.insetBy(dx: -reach - 2, dy: -reach - 2) },
-                            arguments: [img.edgePadded(reach + 2), CIVector(cgPoint: center), spread, samples,
-                                        CIVector(cgRect: img.extent)]) ?? img
+    // MARK: Refocus pyramid (see the Refocus section of AdjustKernels.metal)
+
+    /// One level down Refocus's pyramid (2×2 texels → 1) into `extent`. `which`: 0 far colour,
+    /// 1 near colour, 2 radii. Level 1 reads the prep and needs `nearRamp`; deeper levels read
+    /// the level above.
+    static func refocusDown(_ img: CIImage, which: Int, nearRamp: CGPoint?, extent: CGRect) -> CIImage {
+        let roi: CIKernelROICallback = { _, r in
+            CGRect(x: 2 * r.minX - 1, y: 2 * r.minY - 1, width: 2 * r.width + 2, height: 2 * r.height + 2)
+        }
+        let source = img.clampedToExtent()
+        if let nearRamp {
+            return kRefocusDown0.apply(extent: extent, roiCallback: roi,
+                                       arguments: [source, CGFloat(which), CIVector(x: nearRamp.x, y: nearRamp.y)]) ?? img
+        }
+        return kRefocusDown.apply(extent: extent, roiCallback: roi, arguments: [source, CGFloat(which)]) ?? img
     }
 
+    /// Region of a half-size input needed for `rect`.
+    private static func refocusHalf(_ r: CGRect) -> CGRect {
+        CGRect(x: r.minX / 2 - 2, y: r.minY / 2 - 2, width: r.width / 2 + 4, height: r.height / 2 + 4)
+    }
+
+    private static func refocusOptional(_ img: CIImage?) -> CIImage {
+        img?.clampedToExtent() ?? CIImage(color: .clear)
+    }
+
+    /// Refocus's far field at one level (see adjRefocusGather). `coarse` is the next level's.
+    static func refocusGather(far: CIImage, near: CIImage, radii: CIImage, coarse: CIImage?, scale: CGFloat,
+                              lo: CGFloat, hi: CGFloat, blend: CGFloat) -> CIImage {
+        let extent = far.extent, pad = ceil(hi + 0.5) + 2
+        let roi: CIKernelROICallback = { i, r in i == 3 ? refocusHalf(r) : r.insetBy(dx: -pad, dy: -pad) }
+        return kRefocusGather.apply(extent: extent, roiCallback: roi, arguments: [
+            far.clampedToExtent(), near.clampedToExtent(), radii.clampedToExtent(), refocusOptional(coarse), scale,
+            CIVector(x: lo, y: hi, z: coarse == nil ? 0 : 1, w: blend),
+        ]) ?? far
+    }
+
+    /// Refocus's near field at one level, added to the coarser levels' (`coarse`): two bands of
+    /// radii (lo and √2·lo texels), each a disc blur (see adjRefocusNearBand).
+    static func refocusNear(near: CIImage, radii: CIImage, coarse: CIImage?, scale: CGFloat, lo: CGFloat,
+                            first: Bool, top: Bool) -> CIImage {
+        let extent = near.extent
+        let bands = (0..<2).map { k -> CIImage in
+            let radius = lo * pow(2, CGFloat(k) / 2)
+            let banded = kRefocusNearBand.apply(extent: extent, arguments: [
+                near, radii, scale, CIVector(x: lo, y: CGFloat(k), z: first ? 1 : 0, w: top ? 1 : 0),
+            ]) ?? near
+            return banded.clampedToExtent().f("CIDiscBlur", [kCIInputRadiusKey: radius]).cropped(to: extent)
+        }
+        let roi: CIKernelROICallback = { i, r in i == 2 ? refocusHalf(r) : r }
+        return kRefocusNearAdd.apply(extent: extent, roiCallback: roi, arguments: [
+            bands[0], bands[1], refocusOptional(coarse), coarse == nil ? 0 : 1,
+        ]) ?? near
+    }
+
+    /// Refocus at full resolution from the prep and pyramid level 1's far and near fields
+    /// (see adjRefocusFinal). `lo0`: radii under this many px are gathered here.
+    static func refocusFinal(prep: CIImage, far: CIImage?, near: CIImage?, lo0: CGFloat, blend: CGFloat,
+                             nearRamp: CGPoint, bokeh: CGFloat) -> CIImage {
+        let extent = prep.extent, pad = ceil(lo0 + 0.5) + 2
+        let roi: CIKernelROICallback = { i, r in i == 0 ? r.insetBy(dx: -pad, dy: -pad) : refocusHalf(r) }
+        return kRefocusFinal.apply(extent: extent, roiCallback: roi, arguments: [
+            prep.clampedToExtent(), refocusOptional(far), refocusOptional(near),
+            CIVector(x: lo0, y: far == nil ? 0 : 1, z: blend, w: near == nil ? 0 : 1), CIVector(x: nearRamp.x, y: nearRamp.y),
+            bokeh,
+        ]) ?? prep
+    }
+
+    static func transverseCA(_ img: CIImage, center: CGPoint, size: CGSize, blur: CGFloat, samples: Int) -> CIImage {
+        let reach = 3 * blur + 2
+        return kTransverseCA.apply(extent: img.extent, roiCallback: { _, rect in rect.insetBy(dx: -reach, dy: -reach) },
+                                   arguments: [img.edgePadded(reach), CIVector(cgPoint: center),
+                                               CIVector(x: size.width, y: size.height), blur, samples,
+                                               CIVector(cgRect: img.extent)]) ?? img
+    }
+
+    /// Blocks of `size` px on a grid with a block corner at the centre of the image.
     static func blockPixellate(_ img: CIImage, size: CGFloat) -> CIImage {
-        let origin = img.extent.origin
+        let origin = CGPoint(x: img.extent.midX, y: img.extent.midY)
         return kBlockPixellate.apply(extent: img.extent, roiCallback: { _, rect in rect.insetBy(dx: -size, dy: -size) },
                                      arguments: [img.edgePadded(size), CIVector(cgPoint: origin), size,
                                                  CIVector(cgRect: img.extent)]) ?? img
@@ -224,12 +321,19 @@ enum Kernels {
 
     // MARK: Warps
 
-    static func lensWarp(_ img: CIImage, center: CGPoint, radius: CGFloat, k: CGFloat) -> CIImage {
-        // Barrel samples nearer the centre than the output pixel, pincushion further out
-        // (by at most |k|·radius); the source is edge-clamped either way.
-        let reach = abs(k) * radius + 2
-        return kLensWarp.apply(extent: img.extent, roiCallback: { _, rect in rect.insetBy(dx: -reach, dy: -reach) },
-                               image: img.edgePadded(reach),
-                               arguments: [CIVector(cgPoint: center), radius, k, CIVector(cgRect: img.extent)]) ?? img
+    static func lensWarp(_ img: CIImage, k: CGFloat, frame e: CGRect) -> CIImage {
+        let center = CGPoint(x: e.midX, y: e.midY)
+        // Each pixel samples center + offset·s with s between these bounds (see adjLensWarp).
+        let (sMin, sMax) = k >= 0 ? (1 - k / 2, CGFloat(1)) : (1 / (1 - k / 4), 1 / (1 + k / 4))
+        func scaled(_ r: CGRect, _ f: CGFloat) -> CGRect {
+            CGRect(x: center.x + (r.minX - center.x) * f, y: center.y + (r.minY - center.y) * f,
+                   width: r.width * f, height: r.height * f)
+        }
+        return kLensWarp.apply(extent: e, roiCallback: { _, rect in
+                                   scaled(rect, sMin).union(scaled(rect, sMax)).insetBy(dx: -2, dy: -2)
+                               },
+                               image: img.edgePadded(2),
+                               arguments: [CIVector(cgPoint: center), CIVector(x: e.width / 2, y: e.height / 2), k,
+                                           CIVector(cgRect: e)]) ?? img
     }
 }

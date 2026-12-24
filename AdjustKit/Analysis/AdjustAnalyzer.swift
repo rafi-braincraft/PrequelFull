@@ -50,12 +50,26 @@ public enum AdjustAnalyzer {
                                     extent: extent, context: context)
             depthSource = .model
         }
-        let rawDepth = depth ?? Kernels.syntheticDepth(subject: subject.gaussian(12), extent: extent)
+        // Without a found subject the scene ramp alone stands in: the centred-oval fallback is
+        // no evidence of anything near.
+        let rawDepth = depth ?? Kernels.syntheticDepth(
+            subject: subjectSource == .fallbackEllipse ? CIImage(color: .black).cropped(to: extent) : subject.gaussian(12),
+            extent: extent)
         if depth == nil { depthSource = .estimated }
         let finalDepth = materialize(rawDepth, context: context, highPrecision: true) ?? rawDepth
+        // Refocus's stand-in feathers the subject more (25 px at the 1536 px analysis size).
+        var refocusDepth: CIImage?
+        if depth == nil, subjectSource != .fallbackEllipse {
+            let feather = 25 * max(extent.width, extent.height) / CGFloat(analysisSize)
+            let soft = Kernels.syntheticDepth(subject: subject.gaussian(feather), extent: extent)
+            refocusDepth = materialize(soft, context: context, highPrecision: true) ?? soft
+        }
 
         return AdjustAnalysis(subject: subject, depth: finalDepth,
-                              subjectSource: subjectSource, depthSource: depthSource)
+                              subjectSource: subjectSource, depthSource: depthSource,
+                              depthPercentiles: percentiles(of: finalDepth, context: context),
+                              subjectDepth: averageDepth(finalDepth, under: subject, context: context),
+                              refocusDepth: refocusDepth)
     }
 
     // MARK: - Subject
@@ -131,6 +145,49 @@ public enum AdjustAnalyzer {
         context.render(result, toBitmap: &pixels, rowBytes: 32, bounds: result.extent, format: .RGBAf, colorSpace: nil)
         guard pixels[0].isFinite, pixels[4].isFinite else { return nil }
         return (CGFloat(pixels[0]), CGFloat(pixels[4]))
+    }
+
+    /// Depth at each whole percentile, from a 1024-bin histogram (interpolated inside a bin).
+    static func percentiles(of depth: CIImage, context: CIContext) -> [Float]? {
+        let bins = 1024
+        let histogram = depth.f("CIAreaHistogram", [kCIInputExtentKey: CIVector(cgRect: depth.extent),
+                                                    "inputCount": bins, kCIInputScaleKey: 1])
+        var pixels = [Float](repeating: 0, count: bins * 4)
+        context.render(histogram, toBitmap: &pixels, rowBytes: bins * 16,
+                       bounds: CGRect(x: histogram.extent.minX, y: histogram.extent.minY, width: CGFloat(bins), height: 1),
+                       format: .RGBAf, colorSpace: nil)
+        let counts = stride(from: 0, to: pixels.count, by: 4).map { Double(max(0, pixels[$0])) }
+        let total = counts.reduce(0, +)
+        guard total > 0, total.isFinite else { return nil }
+        var result: [Float] = []
+        var below = 0.0, bin = 0   // `below` = everything in bins before `bin`
+        for p in 0...100 {
+            let target = min(Double(p) / 100, 0.999_999) * total
+            // Move to the first non-empty bin that reaches the target.
+            while bin < bins - 1, counts[bin] == 0 || below + counts[bin] < target {
+                below += counts[bin]; bin += 1
+            }
+            let inside = counts[bin] > 0 ? min(max((target - below) / counts[bin], 0), 1) : 0
+            result.append(Float((Double(bin) + inside) / Double(bins)))
+        }
+        return result
+    }
+
+    /// Mean depth inside the solid part of `mask` (its soft edge would mix in the background).
+    static func averageDepth(_ depth: CIImage, under mask: CIImage, context: CIContext) -> Float? {
+        let solid = mask.scaled(toFill: depth.extent).f("CIColorMatrix", [
+            "inputRVector": CIVector(x: 4, y: 0, z: 0, w: 0), "inputBiasVector": CIVector(x: -2.5, y: 0, z: 0, w: 0),
+        ]).f("CIColorClamp")
+        let weighted = depth.f("CIMultiplyCompositing", [kCIInputBackgroundImageKey: solid])
+        let area = CIVector(cgRect: depth.extent)
+        var a = [Float](repeating: 0, count: 4), b = [Float](repeating: 0, count: 4)
+        let one = CGRect(x: 0, y: 0, width: 1, height: 1)
+        context.render(weighted.f("CIAreaAverage", [kCIInputExtentKey: area]), toBitmap: &a, rowBytes: 16,
+                       bounds: one, format: .RGBAf, colorSpace: nil)
+        context.render(solid.f("CIAreaAverage", [kCIInputExtentKey: area]), toBitmap: &b, rowBytes: 16,
+                       bounds: one, format: .RGBAf, colorSpace: nil)
+        guard b[0] > 0.003, a[0].isFinite else { return nil }   // under 0.3 % of the frame: no subject
+        return min(max(a[0] / b[0], 0), 1)
     }
 
     private static func coverage(of mask: CIImage, context: CIContext) -> CGFloat {

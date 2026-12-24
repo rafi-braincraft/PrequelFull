@@ -29,14 +29,6 @@ public enum AdjustTool: String, CaseIterable, Codable, CodingKeyRepresentable, S
     // Optical
     case rgb, aberration, fisheye
 
-    /// How a tool is edited.
-    public enum Kind: Sendable {
-        /// A slider value.
-        case slider
-        /// A point picked by tapping the photo (Refocus ▸ Focus point).
-        case point
-    }
-
     /// Where the recipe comes from (see Adjustments-Research/README.md).
     public enum Provenance: String, Sendable {
         /// Filter chain, constants and slider maths copied from Prequel's shipped packages.
@@ -131,8 +123,6 @@ public enum AdjustTool: String, CaseIterable, Codable, CodingKeyRepresentable, S
         }
     }
 
-    public var kind: Kind { self == .focusPoint ? .point : .slider }
-
     /// Two-sided tools run −1…1 with zero in the middle.
     public var isBipolar: Bool {
         switch self {
@@ -143,20 +133,20 @@ public enum AdjustTool: String, CaseIterable, Codable, CodingKeyRepresentable, S
 
     public var range: ClosedRange<Double> { isBipolar ? -1...1 : 0...1 }
 
-    public var defaultValue: Double { self == .focusRange ? 0.3 : 0 }
-
-    /// Needs the subject mask from `AdjustAnalyzer`.
-    public var needsSubject: Bool {
+    /// Refocus opens focused on the median depth with Prequel's range of 20.
+    public var defaultValue: Double {
         switch self {
-        case .popAndFade, .cinematicSplit, .studioFocus, .subjectGlow: true
-        default: false
+        case .focusPoint: 0.5
+        case .focusRange: 0.2
+        default: 0
         }
     }
 
     /// Needs the depth map from `AdjustAnalyzer`.
     public var needsDepth: Bool {
         switch self {
-        case .cinematicSplit, .flashGlow, .blurAmount, .focusPoint, .focusRange: true
+        case .popAndFade, .cinematicSplit, .studioFocus, .subjectGlow, .flashGlow,
+             .blurAmount, .focusPoint, .focusRange: true
         default: false
         }
     }
@@ -167,10 +157,11 @@ public enum AdjustTool: String, CaseIterable, Codable, CodingKeyRepresentable, S
              .pushPull, .brilliance, .cleanup, .skinTone, .tint, .hdr,
              .unsharp, .midtoneDetails, .vintage:
             .observed
-        case .radialBlur, .clarity, .dust, .rgb, .aberration, .fisheye:
+        case .radialBlur, .clarity, .dust, .rgb, .aberration, .fisheye,
+             .blurAmount, .focusPoint, .focusRange,
+             .popAndFade, .cinematicSplit, .studioFocus, .subjectGlow, .flashGlow:
             .rebuilt
-        case .pixelation, .popAndFade, .cinematicSplit, .studioFocus, .subjectGlow, .flashGlow,
-             .blurAmount, .focusPoint, .focusRange:
+        case .pixelation:
             .design
         }
     }

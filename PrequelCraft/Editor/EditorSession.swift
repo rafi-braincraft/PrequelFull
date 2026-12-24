@@ -184,7 +184,7 @@ final class EditorSession: Identifiable {
         isAnalyzing = true
         Task {
             async let facesResult = Task.detached(priority: .userInitiated) { FaceAnalysis.detect(in: proxy) }.value
-            async let adjustResult = Task.detached(priority: .utility) { AdjustAnalyzer.analyze(proxy, source: source) }.value
+            async let adjustResult = Task.detached(priority: .userInitiated) { AdjustAnalyzer.analyze(proxy, source: source) }.value
             faces = await facesResult
             adjustAnalysis = await adjustResult
             isAnalyzing = false
@@ -349,14 +349,6 @@ final class EditorSession: Identifiable {
             if let i = doc.overlays.firstIndex(where: { $0.id == id }) { change(&doc.overlays[i]) }
         }
         if isLive { live(body) } else { commit(body) }
-    }
-
-    /// The Adjust tool's focus point: a tap on the photo (normalized, top-left origin).
-    func setFocusPoint(_ point: CGPoint) {
-        commit {
-            $0.adjust.focusPoint = point
-            if $0.adjust[.blurAmount] == 0 { $0.adjust[.blurAmount] = 0.5 }
-        }
     }
 
     // MARK: Thumbnails

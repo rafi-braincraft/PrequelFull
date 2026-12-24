@@ -4,8 +4,7 @@
 //
 //  Created by Rafi Mahmud on 22/12/26.
 //
-//  The photo/video area: Metal preview, then text and stickers, the crop box, and taps
-//  for Adjust's focus point.
+//  The photo/video area: Metal preview, then text and stickers, and the crop box.
 //
 
 import AdjustKit
@@ -33,9 +32,6 @@ struct PreviewStage: View {
                 if session.showsCropBox {
                     CropOverlay(session: session, frame: fit)
                 } else if !session.isComparing {
-                    if session.tab == .adjust && session.selectedAdjustTool.kind == .point {
-                        focusTapLayer(fit)
-                    }
                     OverlayLayer(session: session, canvas: fit, onEditText: onEditText)
                         .allowsHitTesting(session.tab == .text || session.tab == .stickers || session.selectedOverlay != nil
                                           || !session.doc.overlays.isEmpty)
@@ -49,26 +45,6 @@ struct PreviewStage: View {
                 }
             }
             .clipped()
-        }
-    }
-
-    private func focusTapLayer(_ fit: CGRect) -> some View {
-        ZStack(alignment: .topLeading) {
-            Color.clear
-                .contentShape(Rectangle())
-                .gesture(SpatialTapGesture().onEnded { tap in
-                    guard fit.contains(tap.location), fit.width > 0 else { return }
-                    session.setFocusPoint(CGPoint(x: (tap.location.x - fit.minX) / fit.width,
-                                                  y: (tap.location.y - fit.minY) / fit.height))
-                })
-            let p = session.doc.adjust.focusPoint
-            Circle()
-                .strokeBorder(.white, lineWidth: 2)
-                .frame(width: 44, height: 44)
-                .overlay(Circle().fill(.white).frame(width: 5, height: 5))
-                .shadow(radius: 3)
-                .position(x: fit.minX + p.x * fit.width, y: fit.minY + p.y * fit.height)
-                .allowsHitTesting(false)
         }
     }
 }
